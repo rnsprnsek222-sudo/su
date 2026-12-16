@@ -1,14 +1,13 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 import json
 from io import BytesIO
 from datetime import datetime, timedelta
 from PIL import Image, ImageDraw
 
 # ---------------------------------------------------------
-# 1. 페이지 기본 설정 및 사극풍 웹폰트/커스텀 CSS (외부 파일 불필요)
+# 1. 페이지 기본 설정
 # ---------------------------------------------------------
 st.set_page_config(
     page_title="엽전 사수대 | 2030 여행 자금 방어 실록",
@@ -17,29 +16,25 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# ---------------------------------------------------------
+# 2. 레트로 픽셀 RPG 게임 디자인 CSS (따옴표 포함 전체 복사)
+# ---------------------------------------------------------
 st.markdown("""
 <style>
-    /* 1. 한글/영문 픽셀 도트 폰트 불러오기 (둥근모꼴 + Press Start 2P) */
     @import url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/DungGeunMo.woff');
-    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 
-    /* 2. 전체 앱 배경: 밤하늘/던전 느낌의 짙은 네이비 + 픽셀 폰트 적용 */
     .stApp {
         background-color: #141824 !important;
         color: #F1F5F9 !important;
         font-family: 'DungGeunMo', monospace !important;
     }
-    html, body, [class*="css"], p, span, label, div {
+    html, body, [class*="css"], p, span, label, div, h1, h2, h3, h4 {
         font-family: 'DungGeunMo', monospace !important;
     }
-
-    /* 3. 사이드바: 어두운 나무/성벽 느낌 */
     [data-testid="stSidebar"] {
         background-color: #1E2436 !important;
         border-right: 4px solid #F59E0B !important;
     }
-
-    /* 4. 메인 게임 타이틀 배너 (이중 픽셀 테두리 + 입체 그림자) */
     .main-header {
         background: #232A3E;
         padding: 1.5rem 2rem;
@@ -54,8 +49,6 @@ st.markdown("""
         margin: 0;
         font-size: 2.1rem;
     }
-
-    /* 5. KPI 지표 카드 (st.metric) 게임 스탯창 디자인 */
     [data-testid="stMetric"] {
         background-color: #1E2436;
         border: 3px solid #64748B;
@@ -66,8 +59,6 @@ st.markdown("""
         color: #38BDF8 !important;
         text-shadow: 2px 2px 0px #000000;
     }
-
-    /* 6. RPG 대화창 (AI 코치 판결 말풍선) */
     .coach-box {
         background-color: #0F172A;
         border: 4px solid #FFFFFF;
@@ -77,8 +68,6 @@ st.markdown("""
         color: #FFFFFF !important;
         margin: 1rem 0;
     }
-
-    /* 7. 금융 상품 하사품 카드 (황금 보물상자 스타일) */
     .finance-card {
         background-color: #1E2436;
         border: 3px solid #38BDF8;
@@ -93,94 +82,6 @@ st.markdown("""
     .finance-card p {
         color: #E2E8F0 !important;
     }
-
-    /* 8. 모든 버튼을 레트로 게임 아케이드 버튼으로 변환 */
-    .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
-        background-color: #D97706 !important;
-        color: #FFFFFF !important;
-        border: 3px solid #FDE68A !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px #000000 !important;
-        font-size: 1.05rem !important;
-        transition: all 0.1s ease;
-    }st.markdown("""
-<style>
-    /* 1. 한글/영문 픽셀 도트 폰트 불러오기 (둥근모꼴 + Press Start 2P) */
-    @import url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/DungGeunMo.woff');
-    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
-
-    /* 2. 전체 앱 배경: 밤하늘/던전 느낌의 짙은 네이비 + 픽셀 폰트 적용 */
-    .stApp {
-        background-color: #141824 !important;
-        color: #F1F5F9 !important;
-        font-family: 'DungGeunMo', monospace !important;
-    }
-    html, body, [class*="css"], p, span, label, div {
-        font-family: 'DungGeunMo', monospace !important;
-    }
-
-    /* 3. 사이드바: 어두운 나무/성벽 느낌 */
-    [data-testid="stSidebar"] {
-        background-color: #1E2436 !important;
-        border-right: 4px solid #F59E0B !important;
-    }
-
-    /* 4. 메인 게임 타이틀 배너 (이중 픽셀 테두리 + 입체 그림자) */
-    .main-header {
-        background: #232A3E;
-        padding: 1.5rem 2rem;
-        border: 4px solid #FBBF24;
-        box-shadow: 6px 6px 0px #000000;
-        color: #FFFFFF;
-        margin-bottom: 1.5rem;
-    }
-    .main-header h1 {
-        color: #FBBF24 !important;
-        text-shadow: 3px 3px 0px #000000;
-        margin: 0;
-        font-size: 2.1rem;
-    }
-
-    /* 5. KPI 지표 카드 (st.metric) 게임 스탯창 디자인 */
-    [data-testid="stMetric"] {
-        background-color: #1E2436;
-        border: 3px solid #64748B;
-        box-shadow: 4px 4px 0px #000000;
-        padding: 1rem;
-    }
-    [data-testid="stMetricValue"] {
-        color: #38BDF8 !important;
-        text-shadow: 2px 2px 0px #000000;
-    }
-
-    /* 6. RPG 대화창 (AI 코치 판결 말풍선) */
-    .coach-box {
-        background-color: #0F172A;
-        border: 4px solid #FFFFFF;
-        outline: 4px solid #000000;
-        box-shadow: 6px 6px 0px #000000;
-        padding: 1.3rem;
-        color: #FFFFFF !important;
-        margin: 1rem 0;
-    }
-
-    /* 7. 금융 상품 하사품 카드 (황금 보물상자 스타일) */
-    .finance-card {
-        background-color: #1E2436;
-        border: 3px solid #38BDF8;
-        box-shadow: 5px 5px 0px #000000;
-        padding: 1.2rem;
-        margin-bottom: 1rem;
-        color: #F8FAFC !important;
-    }
-    .finance-card h4 {
-        color: #FBBF24 !important;
-    }
-    .finance-card p {
-        color: #E2E8F0 !important;
-    }
-
-    /* 8. 모든 버튼을 레트로 게임 아케이드 버튼으로 변환 */
     .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
         background-color: #D97706 !important;
         color: #FFFFFF !important;
@@ -195,8 +96,6 @@ st.markdown("""
         transform: translate(2px, 2px);
         box-shadow: 2px 2px 0px #000000 !important;
     }
-
-    /* 9. HP 게이지(프로그레스 바) 두껍고 각지게 변경 */
     .stProgress > div > div > div > div {
         background-color: #10B981 !important;
         border-radius: 0px !important;
@@ -211,7 +110,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ---------------------------------------------------------
-# 2. 공개 데이터 벤치마크 로드 및 세션 초기화
+# 3. 공개 데이터 벤치마크 로드 및 세션 초기화
 # ---------------------------------------------------------
 @st.cache_data
 def load_benchmark():
@@ -280,7 +179,7 @@ if "last_verdict" not in st.session_state:
     st.session_state.last_verdict = None
 
 # ---------------------------------------------------------
-# 3. [0단계] 성문 암구호 보안 게이트 (kmis)
+# 4. [0단계] 성문 암구호 보안 게이트 (kmis)
 # ---------------------------------------------------------
 if not st.session_state.authenticated:
     st.markdown("""
@@ -304,7 +203,7 @@ if not st.session_state.authenticated:
     st.stop()
 
 # ---------------------------------------------------------
-# 4. 게임 로직 & 사극 AI 심판 엔진
+# 5. 게임 로직 & 사극 AI 심판 엔진
 # ---------------------------------------------------------
 THEMES = {
     "🇰🇷 [메인] 한양·경주 미식 식도락 투어": {"currency": "냥", "default_goal": 800000, "dest": "경주 한옥스테이"},
@@ -365,13 +264,12 @@ def get_rank(defense_rate):
     else:
         return "🍶 파산 위기 한량", "HANRYANG"
 
-def create_receipt_image(user_name, dest, rank_title, remaining, total_budget, verdict_msg):
+def create_receipt_image(user_name, dest, rank_title, remaining, total_budget):
     img = Image.new("RGB", (540, 720), color=(253, 248, 238))
     draw = ImageDraw.Draw(img)
     draw.rectangle([20, 20, 520, 700], outline=(180, 83, 9), width=4)
     draw.rectangle([30, 30, 510, 690], outline=(217, 119, 6), width=1)
     
-    # 영문/숫자 기반 깔끔한 조선 통보 증서 디자인 (서버 기본 폰트 깨짐 방지)
     draw.text((135, 55), "JOSEON TONGJANG DEFENSE", fill=(120, 53, 15))
     draw.text((160, 85), "[ OFFICIAL RECEIPT ]", fill=(180, 83, 9))
     draw.line([(50, 125), (490, 125)], fill=(180, 83, 9), width=2)
@@ -387,7 +285,6 @@ def create_receipt_image(user_name, dest, rank_title, remaining, total_budget, v
     status_en = "WARNING: OVER-SPENDING!" if rate < 50 else "GOOD: BUDGET DEFENDED!"
     draw.text((60, 385), status_en, fill=(220, 38, 38) if rate < 50 else (22, 163, 74))
     
-    # 직인(도장) 그래픽
     draw.ellipse([360, 520, 470, 630], outline=(220, 38, 38), width=4)
     draw.text((385, 565), "APPROVED", fill=(220, 38, 38))
     draw.text((60, 640), "Powered by Yeopjeon Sasudae AI", fill=(100, 116, 139))
@@ -397,7 +294,7 @@ def create_receipt_image(user_name, dest, rank_title, remaining, total_budget, v
     return buf.getvalue()
 
 # ---------------------------------------------------------
-# 5. 사이드바: 원정대 호패 설정 & 시연용 치트키
+# 6. 사이드바: 원정대 호패 설정 & 시연용 치트키
 # ---------------------------------------------------------
 with st.sidebar:
     st.header("📜 원정대 호패 등록")
@@ -444,7 +341,7 @@ with st.sidebar:
         st.rerun()
 
 # ---------------------------------------------------------
-# 6. [메인 상단] 곳간 방어 현황판 & 여행 여정 진척도
+# 7. [메인 상단] 곳간 방어 현황판 & 여행 여정 진척도
 # ---------------------------------------------------------
 st.markdown(f"""
 <div class="main-header">
@@ -459,14 +356,13 @@ remaining_budget = max(0, total_budget - total_damage)
 defense_rate = (remaining_budget / total_budget * 100) if total_budget > 0 else 0
 rank_title, rank_code = get_rank(defense_rate)
 
-# 여행 여정 진척도
 saved_for_trip = min(goal_amount, remaining_budget)
 trip_progress = min(1.0, saved_for_trip / goal_amount) if goal_amount > 0 else 0
 st.write(f"**🐎 여행 여정 진척도 ({theme_info['dest']}까지 목표 {goal_amount:,}{theme_info['currency']})**")
 st.progress(trip_progress, text=f"현재 확보된 여비: {saved_for_trip:,}{theme_info['currency']} ({trip_progress*100:.1f}% 달성)")
 
 m1, m2, m3 = st.columns(3)
-m1.metric(f"남은 곳간 엽전 (방어력)", f"{remaining_budget:,} {theme_info['currency']}", f"-{total_damage:,} {theme_info['currency']}")
+m1.metric("남은 곳간 엽전 (방어력)", f"{remaining_budget:,} {theme_info['currency']}", f"-{total_damage:,} {theme_info['currency']}")
 m2.metric("현재 관직 등급", rank_title, f"방어율 {defense_rate:.1f}%")
 peer_top = max(5, min(95, int(100 - defense_rate * 0.85)))
 m3.metric("2030 또래 방어 순위", f"상위 {peer_top}%", "Kaggle 2030 통계 기준")
@@ -474,7 +370,7 @@ m3.metric("2030 또래 방어 순위", f"상위 {peer_top}%", "Kaggle 2030 통�
 st.divider()
 
 # ---------------------------------------------------------
-# 7. [메인 중단] 오늘의 소비 심판대 & 데이터 시각화
+# 8. [메인 중단] 오늘의 소비 심판대 & 데이터 시각화
 # ---------------------------------------------------------
 col_left, col_right = st.columns([1, 1.3])
 
@@ -488,7 +384,6 @@ with col_left:
         
         submit_exp = st.form_submit_button("상소 올리기 (AI 심판받기)", use_container_width=True)
         if submit_exp and item_name:
-            # 카테고리 비중 계산
             cat_sum = df_exp[df_exp["카테고리"] == cat_choice]["금액"].sum() if not df_exp.empty else 0
             total_raw = (df_exp["금액"].sum() if not df_exp.empty else 0) + item_amount
             new_cat_ratio = ((cat_sum + item_amount) / total_raw) * 100
@@ -519,8 +414,8 @@ with col_left:
         v = st.session_state.last_verdict
         st.markdown(f"""
         <div class="coach-box">
-            <b>🗣️ {v['coach']}의 판결</b> <span style="font-size:0.85rem; color:#B45309;">[{v['note']}]</span>
-            <p style="margin-top:0.6rem; font-size:1.05rem; font-weight:600;">"{v['msg']}"</p>
+            <b>🗣️ {v['coach']}의 판결</b> <span style="font-size:0.85rem; color:#FBBF24;">[{v['note']}]</span>
+            <p style="margin-top:0.6rem; font-size:1.05rem;">"{v['msg']}"</p>
         </div>
         """, unsafe_allow_html=True)
 
@@ -543,10 +438,16 @@ with col_right:
     
     fig = px.bar(
         comp_df, x="카테고리", y="비중(%)", color="구분", barmode="group",
-        color_discrete_map={"나의 소비 비중": "#D97706", "2030 또래 평균(Kaggle)": "#475569"},
+        color_discrete_map={"나의 소비 비중": "#F59E0B", "2030 또래 평균(Kaggle)": "#38BDF8"},
         height=340
     )
-    fig.update_layout(margin=dict(l=10, r=10, t=20, b=10), legend=dict(orientation="h", y=1.12))
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font_color="#F1F5F9",
+        margin=dict(l=10, r=10, t=20, b=10),
+        legend=dict(orientation="h", y=1.12)
+    )
     st.plotly_chart(fig, use_container_width=True)
 
 if not df_exp.empty:
@@ -556,7 +457,7 @@ if not df_exp.empty:
 st.divider()
 
 # ---------------------------------------------------------
-# 8. [메인 하단] 소셜 배틀 코드, 영수증 발급, 금융 상품 BM 추천
+# 9. [메인 하단] 소셜 배틀 코드, 영수증 발급, 금융 상품 BM 추천
 # ---------------------------------------------------------
 st.subheader("🤝 원정대 소셜 배틀 & AI 맞춤 금융 하사품")
 b1, b2, b3 = st.columns([1, 1, 1.2])
@@ -576,15 +477,22 @@ with b1:
         "곳간 방어율(%)": [round(defense_rate, 1), f_rate]
     })
     fig_b = px.bar(battle_df, x="원정대원", y="곳간 방어율(%)", color="원정대원",
-                   color_discrete_sequence=["#0284C7", "#E11D48"], height=230)
-    fig_b.update_layout(showlegend=False, margin=dict(l=10, r=10, t=10, b=10), yaxis_range=[0, 100])
+                   color_discrete_sequence=["#38BDF8", "#F43F5E"], height=230)
+    fig_b.update_layout(
+        showlegend=False,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font_color="#F1F5F9",
+        margin=dict(l=10, r=10, t=10, b=10),
+        yaxis_range=[0, 100]
+    )
     st.plotly_chart(fig_b, use_container_width=True)
 
 with b2:
     st.markdown("#### 📸 인스타 인증 영수증")
     st.caption("오늘의 심판 결과를 이미지로 저장해 거지방에 공유하시오.")
     receipt_bytes = create_receipt_image(
-        user_name, theme_info["dest"], rank_title, remaining_budget, total_budget, ""
+        user_name, theme_info["dest"], rank_title, remaining_budget, total_budget
     )
     st.image(receipt_bytes, width=230)
     st.download_button(
@@ -597,7 +505,6 @@ with b2:
 
 with b3:
     st.markdown("#### 💳 AI 맞춤 어사화 금융 하사품 (BM)")
-    # 가장 초과 비중이 큰 카테고리 탐지
     if not df_exp.empty and df_exp["금액"].sum() > 0:
         tot = df_exp["금액"].sum()
         diffs = {
@@ -611,21 +518,21 @@ with b3:
     prod = benchmark_data["categories"][worst_cat]["financial_product"]
     st.markdown(f"""
     <div class="finance-card">
-        <span style="background:#E0F2FE; color:#0369A1; padding:3px 8px; border-radius:6px; font-size:0.8rem; font-weight:700;">
+        <span style="background:#0284C7; color:#FFFFFF; padding:3px 8px; font-size:0.8rem;">
             {prod['tag']} | 취약 분야: {worst_cat}
         </span>
-        <h4 style="margin:0.6rem 0 0.4rem 0; color:#0F172A;">{prod['name']}</h4>
-        <p style="font-size:0.9rem; color:#334155; margin-bottom:0.8rem;">{prod['benefit']}</p>
-        <p style="font-size:0.8rem; color:#64748B; margin:0;">* AI 소비 진단 기반 초개인화 제휴 상품 추천</p>
+        <h4 style="margin:0.6rem 0 0.4rem 0;">{prod['name']}</h4>
+        <p style="font-size:0.9rem; margin-bottom:0.8rem;">{prod['benefit']}</p>
+        <p style="font-size:0.8rem; color:#94A3B8; margin:0;">* AI 소비 진단 기반 초개인화 제휴 상품 추천</p>
     </div>
     """, unsafe_allow_html=True)
     
     st.markdown("""
-    <div class="finance-card" style="border-top-color:#D97706;">
-        <span style="background:#FEF3C7; color:#B45309; padding:3px 8px; border-radius:6px; font-size:0.8rem; font-weight:700;">
+    <div class="finance-card" style="border-color:#F59E0B;">
+        <span style="background:#D97706; color:#FFFFFF; padding:3px 8px; font-size:0.8rem;">
             목표 달성 가속화
         </span>
-        <h4 style="margin:0.6rem 0 0.4rem 0; color:#0F172A;">💰 2030 여행자금 파킹통장 (연 4.5%)</h4>
-        <p style="font-size:0.9rem; color:#334155; margin-bottom:0;">방어 성공한 잔여 엽전을 매일 이자 붙는 파킹통장으로 자동 이체하여 목표 달성을 앞당기세요.</p>
+        <h4 style="margin:0.6rem 0 0.4rem 0;">💰 2030 여행자금 파킹통장 (연 4.5%)</h4>
+        <p style="font-size:0.9rem; margin-bottom:0;">방어 성공한 잔여 엽전을 매일 이자 붙는 파킹통장으로 자동 이체하여 목표 달성을 앞당기세요.</p>
     </div>
     """, unsafe_allow_html=True)
