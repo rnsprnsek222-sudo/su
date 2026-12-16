@@ -19,18 +19,19 @@ def find(folder, name):
     return path if path.exists() else HERE / name
 
 
-CATEGORIES = ["장보기", "주막", "교통·통신", "주거·공과금", "쇼핑", "여가·문화", "기타"]
-THEMES = {"한양·경주 식도락 (메인)": {"key": "kr", "goal": 800_000, "to": "경주"},
-          "도쿄·오사카 료칸 (확장)": {"key": "jp", "goal": 1_200_000, "to": "오사카"},
-          "파리·로마 배낭 (확장)": {"key": "eu", "goal": 2_500_000, "to": "로마"}}
-HEROES = {"암행어사": {"img": "eosa", "desc": "방어형 · 주막 벌점 50% 감면"},
-          "호조 서리": {"img": "seori", "desc": "균형형 · 장보기·주막 벌점 15% 감면"},
-          "한량 선비": {"img": "seonbi", "desc": "하드모드 · 체력 +10만, 배달·야식 데미지 2배"}}
+CATEGORIES = ["장보기", "외식·카페", "교통·통신", "주거·공과금", "쇼핑", "여가·문화", "기타"]
+CAFE = "외식·카페"                                    # 배달·카페·편의점 간식까지 포함
+THEMES = {"경주 식도락 (국내)": {"key": "kr", "goal": 800_000, "to": "경주"},
+          "오사카 료칸 (일본)": {"key": "jp", "goal": 1_200_000, "to": "오사카"},
+          "파리·로마 배낭 (유럽)": {"key": "eu", "goal": 2_500_000, "to": "로마"}}
+# 난이도: hp = 이번 달 예산 대비 체력 가산 비율, relief = 충동소비 페널티 감면율
+MODES = {"이지 모드": {"img": "seori", "hp": 0.10, "relief": 0.50, "desc": "체력 +10% · 충동소비 페널티 50% 감면"},
+         "중간 모드": {"img": "eosa", "hp": 0.0, "relief": 0.25, "desc": "체력 기본 · 충동소비 페널티 25% 감면"},
+         "하드 모드": {"img": "seonbi", "hp": -0.10, "relief": 0.0, "desc": "체력 -10% · 페널티 감면 없음"}}
 COACHES = {"서당 훈장님": {"img": "hunjang", "desc": "호통·팩폭형"},
            "호조판서": {"img": "panseo", "desc": "통계·데이터형"},
            "주모": {"img": "jumo", "desc": "공감·위로형"}}
-NIGHT = re.compile("배달|야식|배민|요기요|쿠팡이츠")
-PENALTY = 0.2                                        # 충동 소비 추가 벌점 비율
+PENALTY = 0.2                                        # 충동 소비에 붙는 기본 페널티 비율(금액의 20%)
 
 
 def today():
@@ -58,41 +59,36 @@ def benchmark():
     return df
 
 
-def penalty(entry, hero):
-    """충동 소비에 붙는 게임용 벌점. 실제 잔액에는 영향이 없다."""
+def penalty(entry, mode):
+    """충동 소비에 붙는 게임용 페널티. 실제 잔액에는 영향이 없다."""
     if not entry["impulse"]:
         return 0
-    amount, cat = entry["amount"], entry["category"]
-    p = amount * PENALTY
-    if hero == "암행어사" and cat == "주막":
-        p *= 0.5
-    elif hero == "호조 서리" and cat in ("장보기", "주막"):
-        p *= 0.85
-    elif hero == "한량 선비" and NIGHT.search(entry["item"]):
-        p = amount                                   # 지출 + 벌점 = 데미지 2배
-    return int(round(p))
+    return int(round(entry["amount"] * PENALTY * (1 - MODES[mode]["relief"])))
 
 
-def status(entries, budget, hero, day=None):
+RANKS = [("위험", "HANRYANG"), ("주의", "SEOSAENG"), ("양호", "YUSAENG"), ("최고", "AMHAENG")]
+
+
+def status(entries, budget, mode, day=None):
     day = day or today()
     days = calendar.monthrange(day.year, day.month)[1]
     spent = sum(e["amount"] for e in entries)
-    pen = sum(penalty(e, hero) for e in entries)
-    hp_max = budget + (100_000 if hero == "한량 선비" else 0)
+    pen = sum(penalty(e, mode) for e in entries)
+    hp_max = int(round(budget * (1 + MODES[mode]["hp"])))
     hp = hp_max - spent - pen
     ratio = max(hp, 0) / hp_max
     remain_ratio = (days - day.day + 1) / days
     score = ratio / remain_ratio
     if hp <= 0 or score < 0.6:
-        rank = ("파산한 한량", "HANRYANG")
+        rank = RANKS[0]
     elif score < 0.9:
-        rank = ("초보 서생", "SEOSAENG")
+        rank = RANKS[1]
     elif score < 1.1:
-        rank = ("성균관 유생", "YUSAENG")
+        rank = RANKS[2]
     else:
-        rank = ("암행어사", "AMHAENG")
-    if ratio < 0.2 and rank[0] in ("성균관 유생", "암행어사"):
-        rank = ("초보 서생", "SEOSAENG")                # 체력 20% 미만은 승급 제한
+        rank = RANKS[3]
+    if ratio < 0.2 and rank[1] in ("YUSAENG", "AMHAENG"):
+        rank = RANKS[1]                                # 체력 20% 미만은 승급 제한
     elapsed = max(day.day, 7)                        # 월초에는 며칠 치 지출로 과장되지 않게
     daily = (spent + pen) / elapsed                  # 하루 평균 체력 소모
     runout = None
@@ -118,45 +114,59 @@ def peer_gap(entries, bench):
     return pd.DataFrame(rows)
 
 
-def coach_line(coach, entry, st_, gap, name):
-    item, amt = entry["item"], f"{entry['amount']:,}냥"
+def coach_line(coach, entry, st_, gap, name, dest):
+    item, amt = entry["item"], f"{entry['amount']:,}원"
     g = float(gap.loc[gap["category"] == entry["category"], "gap"].iloc[0])
-    fact = f"{entry['category']} 비중이 1인가구 평균보다 {abs(g):.0f}%p {'높' if g >= 0 else '낮'}"
-    left = f"{max(st_['hp'], 0):,}냥"
+    fact = f"{entry['category']} 비중이 평균보다 {abs(g):.0f}%p {'높' if g >= 0 else '낮'}"
+    left = f"{max(st_['hp'], 0):,}원"
     kind = "danger" if st_["ratio"] < 0.2 else "bad" if entry["impulse"] else "good"
     lines = {
         "서당 훈장님": {
-            "bad": [f"네 이놈 {name}! {item}에 {amt}이라니! {fact}구나. 이러고도 한옥에서 잠을 자려 하느냐!",
-                    f"어허! {amt}이 뉘 집 개 이름이더냐! 남은 체력이 {left}이니라!"],
+            "bad": [f"네 이놈 {name}! {item}에 {amt}이라니! {fact}구나. 같이 {dest} 갈 친구들 보기 부끄럽지도 않느냐!",
+                    f"어허! {amt}이 뉘 집 개 이름이더냐! 친구들이 {dest}에서 기다리는데 남은 체력이 {left}이니라!"],
             "good": [f"음, {item}은 써야 할 곳에 쓴 것이니 회초리는 거두마. 남은 체력 {left}을 지키거라."],
-            "danger": [f"곳간이 바닥이니라! 남은 체력 {left}! 당장 지갑을 봉하지 못할까!"]},
+            "danger": [f"체력이 바닥이니라! 남은 {left}! 친구들과 {dest} 가려거든 당장 지갑을 봉하거라!"]},
         "호조판서": {
-            "bad": [f"아뢰오. {fact}소. {item} {amt}은 국고에 부담이 크오.",
+            "bad": [f"아뢰오. {fact}소. {item} {amt}은 여행 자금에 부담이 크오.",
                     f"장부를 보니 {fact}소. 남은 {st_['days_left']}일을 {left}으로 버텨야 하오."],
-            "good": [f"{item} {amt}, 정상 집행이오. 남은 {st_['days_left']}일간 하루 {max(st_['hp'], 0) // st_['days_left']:,}냥이 한도요."],
+            "good": [f"{item} {amt}, 정상 집행이오. 남은 {st_['days_left']}일간 하루 {max(st_['hp'], 0) // st_['days_left']:,}원이 한도요."],
             "danger": [f"비상이오! 체력이 {st_['ratio']:.0%}뿐이오. 지출 동결을 청하오."]},
         "주모": {
-            "bad": [f"에구, {name} 오늘 고단했구먼. {item} 맛있게 먹었으면 됐소. 대신 내일 찻값은 아껴보세!",
+            "bad": [f"에구, {name} 오늘 고단했구먼. {item} 맛있게 먹었으면 됐소. 대신 내일은 아껴 {dest} 가야지!",
                     f"{amt} 썼구려. 괜찮아, 다음 끼니는 집밥으로 채우면 되지."],
             "good": [f"{item}은 꼭 필요한 거지. 알뜰하게 잘 살고 있구먼!"],
-            "danger": [f"아이고, 곳간이 {left}밖에 안 남았소. 며칠만 나랑 버텨봅시다."]},
+            "danger": [f"아이고, 체력이 {left}밖에 안 남았소. 며칠만 나랑 같이 버텨봅시다."]},
     }
     return random.choice(lines[coach][kind])
 
 
-def products(st_, gap, theme_key, saved, goal):
-    """초안의 4단계 전환 규칙. 모두 가상의 ○○은행 상품(예시)."""
+HANA_CARD_URL = "https://apps.apple.com/kr/app/%ED%95%98%EB%82%98%EB%A8%B8%EB%8B%88-hana-money/id1038288833"
+MOVING_URL = "https://www.newspim.com/news/view/20260701001249"
+TRAVEL_SAVING_URL = "https://kebhana.com/cont/mall/mall08/mall0801/mall080102/1495010_115157.jsp"
+NAEMAM_URL = "https://kebhana.com/cont/mall/mall08/mall0801/mall080102/1461831_115157.jsp"
+
+
+def products(st_, gap, theme_key):
+    """지출 상황과 여행지에 맞춘 하나은행·하나카드 상품 추천. (제목, 추천 이유, 핵심 혜택, 링크)
+    금리·혜택은 수시로 바뀌므로 숫자 금리는 적지 않고 공식 안내 확인을 안내한다."""
     out = []
-    jumak = float(gap.loc[gap["category"] == "주막", "gap"].iloc[0])
-    if jumak > 0:
-        out.append(("○○은행 주막 혜택 체크카드", f"주막 지출 비중이 평균보다 {jumak:.0f}%p 높아요", "배달·카페 청구할인"))
-    if st_["rank"] == "암행어사":
-        out.append(("○○은행 여행 파킹통장·26주 적금", "방어에 성공한 엽전을 따로 모을 때예요", "목표 달성 우대금리"))
-    if theme_key != "kr" and saved >= goal * 0.5:
-        out.append(("○○은행 트래블 외화통장·카드", "해외 여행 자금이 절반을 넘었어요", "환전 우대·해외결제 혜택"))
-    if st_["ratio"] < 0.2:
-        out.append(("○○은행 잔돈 세이프박스·한도 알림", "곳간 적색경보예요", "1,000원 미만 잔돈 자동 저축"))
-    return out
+    cafe = float(gap.loc[gap["category"] == CAFE, "gap"].iloc[0])
+    if cafe > 0:
+        out.append(("하나카드 무빙카드", f"{CAFE} 지출 비중이 평균보다 {cafe:.0f}%p 높아요",
+                    "'플레이' 모드로 커피·편의점·배달 혜택, 3일 연속 결제 시 적립 2배", MOVING_URL))
+    if theme_key != "kr":
+        out.append(("하나카드 트래블로그 (체크카드)", "해외 여행 자금을 쓸 때 수수료를 아낄 수 있어요",
+                    "무료 환전(환율 우대 100%) · 해외 결제 수수료 면제 · 해외 ATM 인출 수수료 면제", HANA_CARD_URL))
+        if st_["code"] in ("YUSAENG", "AMHAENG"):
+            out.append(("하나은행 트래블로그 여행 적금", "이번 달 방어에 성공했어요. 남은 돈을 여행 자금으로 모아 보세요",
+                        "트래블로그 카드 사용 실적에 따라 우대금리 (하나원큐 전용, 월 1만~50만원)", TRAVEL_SAVING_URL))
+    if theme_key == "kr" or st_["ratio"] < 0.2:
+        why = ("체력이 20% 아래예요. 소액부터 꾸준히 모아 보세요" if st_["ratio"] < 0.2
+               else "국내 여행 자금을 원하는 금액·만기로 직접 설계해 보세요")
+        out.append(("하나은행 내맘적금", why, "저축 금액·만기일·자동이체를 직접 설정하는 자유적립 적금", NAEMAM_URL))
+    out.append(("하나머니 여행 정산 (트래블로그 앱)", "친구들과 함께 가는 여행이라 정산이 필요해요",
+                "친구 전화번호만으로 원화·외화 정산·송금, 여행 후 여행가계부 자동 기록", HANA_CARD_URL))
+    return out[:4]
 
 
 def battle_code(st_, theme_key):
@@ -170,12 +180,63 @@ def parse_code(code):
 
 def sample_ledger(day=None):
     day = day or today()
-    rows = [("마트 장보기", 32000, "장보기"), ("스타벅스 아메리카노", 4500, "주막"), ("지하철 요금", 15000, "교통·통신"),
-            ("야식 배달 치킨", 24000, "주막"), ("편의점 간식", 6800, "주막"), ("휴대폰 요금", 33000, "교통·통신"),
-            ("올리브영 화장품", 27000, "쇼핑"), ("배달 마라탕", 21000, "주막"), ("전기요금", 18000, "주거·공과금"),
-            ("영화 관람", 15000, "여가·문화"), ("카페 라떼", 5500, "주막"), ("버스 교통카드", 20000, "교통·통신")]
+    rows = [("마트 장보기", 32000, "장보기"), ("스타벅스 아메리카노", 4500, CAFE), ("지하철 요금", 15000, "교통·통신"),
+            ("야식 배달 치킨", 24000, CAFE), ("편의점 간식", 6800, CAFE), ("휴대폰 요금", 33000, "교통·통신"),
+            ("올리브영 화장품", 27000, "쇼핑"), ("배달 마라탕", 21000, CAFE), ("전기요금", 18000, "주거·공과금"),
+            ("영화 관람", 15000, "여가·문화"), ("카페 라떼", 5500, CAFE), ("버스 교통카드", 20000, "교통·통신")]
     start = max(1, day.day - 13)
     span = day.day - start
     return [{"date": date(day.year, day.month, start + round(i * span / (len(rows) - 1))).isoformat(),
-             "item": t, "amount": a, "category": c, "impulse": c == "주막"}
+             "item": t, "amount": a, "category": c, "impulse": c == CAFE}
             for i, (t, a, c) in enumerate(rows)]
+
+
+# ---------------- 여행 금융 플랜 ----------------
+TAX = 0.154                                          # 이자소득세 15.4%
+CARD_FEE = 1.2                                       # 일반 카드 해외결제 수수료(국제브랜드 1.0% + 해외서비스 0.2%)
+DAILY_COST = {"kr": 120_000, "jp": 250_000, "eu": 350_000}   # 여행 1일 1인 예상 비용(가정, 항공권 제외)
+
+
+def deposit_interest(monthly, months, rate):
+    """적금 세후 이자. 매월 같은 금액을 넣는 단리 근사 (월 납입액 x n(n+1)/2 x 연이율/12)."""
+    return monthly * months * (months + 1) / 2 * rate / 100 / 12 * (1 - TAX)
+
+
+def savings_plan(goal, saved, months, monthly, rate):
+    """목표까지 필요한 월 저축액(이자 제외/반영)과, 입력한 월 저축액으로 출발 시점에 모이는 금액."""
+    gap = max(goal - saved, 0)
+    factor = months + months * (months + 1) / 2 * rate / 100 / 12 * (1 - TAX)
+    need_plain = gap / months
+    need_rate = gap / factor
+    interest = deposit_interest(monthly, months, rate)
+    final = saved + monthly * months + interest
+    return {"gap": int(gap), "need_plain": int(round(need_plain)), "need_rate": int(round(need_rate)),
+            "interest": int(round(interest)), "final": int(round(final)),
+            "pct": final / goal if goal else 0.0, "short": int(max(goal - final, 0))}
+
+
+def savings_curve(saved, monthly, months, rate):
+    """월별 누적 금액: (이자 포함, 이자 제외)"""
+    with_i = [saved + monthly * k + deposit_interest(monthly, k, rate) for k in range(months + 1)]
+    plain = [saved + monthly * k for k in range(months + 1)]
+    return with_i, plain
+
+
+def opportunity(entries, day, daily_cost, goal):
+    """충동소비를 여행 일수·목표 달성률로 환산"""
+    days = calendar.monthrange(day.year, day.month)[1]
+    so_far = sum(e["amount"] for e in entries if e["impulse"])
+    month_est = so_far / max(day.day, 7) * days      # 이번 달 예상 충동소비
+    year = month_est * 12
+    return {"so_far": int(so_far), "month": int(month_est), "year": int(year),
+            "trip_days": year / daily_cost, "goal_pct": year / goal if goal else 0.0,
+            "half_year": int(year / 2), "half_days": year / 2 / daily_cost}
+
+
+def fx_compare(amount, card_share, cash_spread):
+    """일반 환전·해외결제 vs 트래블로그(환율우대 100%, 해외 수수료 면제) 수수료 비교.
+    cash_spread는 일반 환전 시 은행에 내는 환전 수수료율(%)로 사용자가 조정하는 가정값."""
+    card = amount * card_share
+    cash = amount - card
+    normal = card * CARD_FEE / 100 + cash * cash_spread / 100
+    return {"normal": int(round(normal)), "travelog": 0, "saved": int(round(normal))}
