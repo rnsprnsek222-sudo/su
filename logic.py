@@ -40,6 +40,7 @@ def today():
 
 def train_classifier():
     df = pd.read_csv(find("data", "phrases.csv"))
+    df["category"] = df["category"].replace({"주막": CAFE})   # 예전 CSV도 읽을 수 있게 이름 변환
     model = make_pipeline(TfidfVectorizer(analyzer="char_wb", ngram_range=(1, 3)),
                           LogisticRegression(C=10, max_iter=2000))
     cv = StratifiedKFold(5, shuffle=True, random_state=42)
@@ -55,6 +56,7 @@ def classify(model, text):
 
 def benchmark():
     df = pd.read_csv(find("data", "benchmark.csv"))
+    df["category"] = df["category"].replace({"주막": CAFE})   # 예전 CSV도 읽을 수 있게 이름 변환
     df["share"] = df["amount"] / df["amount"].sum()
     return df
 
