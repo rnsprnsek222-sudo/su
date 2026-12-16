@@ -19,40 +19,107 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;700&family=Pretendard:wght@400;600;700&display=swap');
-    
-    html, body, [class*="css"] {
-        font-family: 'Pretendard', sans-serif;
+    /* 1. 한글/영문 픽셀 도트 폰트 불러오기 (둥근모꼴 + Press Start 2P) */
+    @import url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/DungGeunMo.woff');
+    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+    /* 2. 전체 앱 배경: 밤하늘/던전 느낌의 짙은 네이비 + 픽셀 폰트 적용 */
+    .stApp {
+        background-color: #141824 !important;
+        color: #F1F5F9 !important;
+        font-family: 'DungGeunMo', monospace !important;
     }
+    html, body, [class*="css"], p, span, label, div {
+        font-family: 'DungGeunMo', monospace !important;
+    }
+
+    /* 3. 사이드바: 어두운 나무/성벽 느낌 */
+    [data-testid="stSidebar"] {
+        background-color: #1E2436 !important;
+        border-right: 4px solid #F59E0B !important;
+    }
+
+    /* 4. 메인 게임 타이틀 배너 (이중 픽셀 테두리 + 입체 그림자) */
     .main-header {
-        background: linear-gradient(135deg, #1E293B 0%, #334155 100%);
+        background: #232A3E;
         padding: 1.5rem 2rem;
-        border-radius: 12px;
-        border-left: 6px solid #D97706;
-        color: #F8FAFC;
+        border: 4px solid #FBBF24;
+        box-shadow: 6px 6px 0px #000000;
+        color: #FFFFFF;
         margin-bottom: 1.5rem;
     }
     .main-header h1 {
-        font-family: 'Noto Serif KR', serif;
-        color: #FBBF24;
+        color: #FBBF24 !important;
+        text-shadow: 3px 3px 0px #000000;
         margin: 0;
-        font-size: 2rem;
+        font-size: 2.1rem;
     }
+
+    /* 5. KPI 지표 카드 (st.metric) 게임 스탯창 디자인 */
+    [data-testid="stMetric"] {
+        background-color: #1E2436;
+        border: 3px solid #64748B;
+        box-shadow: 4px 4px 0px #000000;
+        padding: 1rem;
+    }
+    [data-testid="stMetricValue"] {
+        color: #38BDF8 !important;
+        text-shadow: 2px 2px 0px #000000;
+    }
+
+    /* 6. RPG 대화창 (AI 코치 판결 말풍선) */
     .coach-box {
-        background-color: #FEF3C7;
-        border: 2px solid #D97706;
-        border-radius: 12px;
-        padding: 1.2rem;
-        color: #451A03;
+        background-color: #0F172A;
+        border: 4px solid #FFFFFF;
+        outline: 4px solid #000000;
+        box-shadow: 6px 6px 0px #000000;
+        padding: 1.3rem;
+        color: #FFFFFF !important;
         margin: 1rem 0;
     }
+
+    /* 7. 금융 상품 하사품 카드 (황금 보물상자 스타일) */
     .finance-card {
-        background-color: #F8FAFC;
-        border: 1px solid #CBD5E1;
-        border-top: 4px solid #0284C7;
-        border-radius: 10px;
+        background-color: #1E2436;
+        border: 3px solid #38BDF8;
+        box-shadow: 5px 5px 0px #000000;
         padding: 1.2rem;
         margin-bottom: 1rem;
+        color: #F8FAFC !important;
+    }
+    .finance-card h4 {
+        color: #FBBF24 !important;
+    }
+    .finance-card p {
+        color: #E2E8F0 !important;
+    }
+
+    /* 8. 모든 버튼을 레트로 게임 아케이드 버튼으로 변환 */
+    .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
+        background-color: #D97706 !important;
+        color: #FFFFFF !important;
+        border: 3px solid #FDE68A !important;
+        border-radius: 0px !important;
+        box-shadow: 4px 4px 0px #000000 !important;
+        font-size: 1.05rem !important;
+        transition: all 0.1s ease;
+    }
+    .stButton > button:hover, .stFormSubmitButton > button:hover {
+        background-color: #B45309 !important;
+        transform: translate(2px, 2px);
+        box-shadow: 2px 2px 0px #000000 !important;
+    }
+
+    /* 9. HP 게이지(프로그레스 바) 두껍고 각지게 변경 */
+    .stProgress > div > div > div > div {
+        background-color: #10B981 !important;
+        border-radius: 0px !important;
+    }
+    .stProgress > div > div {
+        background-color: #334155 !important;
+        border: 2px solid #FFFFFF !important;
+        border-radius: 0px !important;
+        height: 22px !important;
     }
 </style>
 """, unsafe_allow_html=True)
