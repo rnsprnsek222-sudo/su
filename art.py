@@ -3,11 +3,12 @@ import base64
 import io
 import random
 from functools import lru_cache
-from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = str(Path(__file__).parent / "fonts" / "Galmuri11.ttf")
+import logic
+
+FONT = str(logic.find("fonts", "Galmuri11.ttf"))
 INK = (43, 30, 48)
 
 FACE = [(5, 4, 10, 8, "skin"), (6, 6, 6, 6, "ink"), (9, 6, 9, 6, "ink")]

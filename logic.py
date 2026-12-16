@@ -13,6 +13,12 @@ from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import make_pipeline
 
 HERE = Path(__file__).parent
+def find(folder, name):
+    """폴더째 올리지 않고 파일만 올린 경우에도 찾는다."""
+    path = HERE / folder / name
+    return path if path.exists() else HERE / name
+
+
 CATEGORIES = ["장보기", "주막", "교통·통신", "주거·공과금", "쇼핑", "여가·문화", "기타"]
 THEMES = {"한양·경주 식도락 (메인)": {"key": "kr", "goal": 800_000, "to": "경주"},
           "도쿄·오사카 료칸 (확장)": {"key": "jp", "goal": 1_200_000, "to": "오사카"},
@@ -32,7 +38,7 @@ def today():
 
 
 def train_classifier():
-    df = pd.read_csv(HERE / "data" / "phrases.csv")
+    df = pd.read_csv(find("data", "phrases.csv"))
     model = make_pipeline(TfidfVectorizer(analyzer="char_wb", ngram_range=(1, 3)),
                           LogisticRegression(C=10, max_iter=2000))
     cv = StratifiedKFold(5, shuffle=True, random_state=42)
@@ -47,7 +53,7 @@ def classify(model, text):
 
 
 def benchmark():
-    df = pd.read_csv(HERE / "data" / "benchmark.csv")
+    df = pd.read_csv(find("data", "benchmark.csv"))
     df["share"] = df["amount"] / df["amount"].sum()
     return df
 

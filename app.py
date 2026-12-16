@@ -23,7 +23,7 @@ st.set_page_config(page_title="엽전 사수대", page_icon="🪙", layout="wide
 def font_css():
     face = ""
     for weight, fn in [(400, "Galmuri11.woff2"), (700, "Galmuri11-Bold.woff2")]:
-        b = base64.b64encode((logic.HERE / "fonts" / fn).read_bytes()).decode()
+        b = base64.b64encode(logic.find("fonts", fn).read_bytes()).decode()
         face += f"@font-face{{font-family:'Galmuri11';font-weight:{weight};src:url(data:font/woff2;base64,{b}) format('woff2')}}"
     return f"""<style>{face}
 html,body,.stApp,.stApp p,.stApp li,.stApp label,.stApp input,.stApp textarea,.stApp button,.stApp td,.stApp th,
