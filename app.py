@@ -12,7 +12,15 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import art
+import importlib
 import logic
+
+if not hasattr(logic, "MODES"):                      # 예전 logic 모듈이 메모리에 남아 있으면 디스크에서 다시 읽는다
+    logic = importlib.reload(logic)
+if not hasattr(logic, "MODES"):
+    st.error("logic.py가 예전 버전이에요. 새 logic.py로 교체한 뒤 앱을 재부팅하세요.\n\n"
+             f"앱이 읽은 파일: {logic.__file__}")
+    st.stop()
 
 PASSWORD = "kmis"
 INK, RED, GREEN, OCHRE, TEAL = "#2B1E30", "#D81E4C", "#4F8A3C", "#C98A16", "#1F8A8A"
