@@ -1,11 +1,13 @@
 """엽전 사수대 - 친구와 함께 떠날 여행 자금 감시 가계부 (Streamlit)
 
-실행: streamlit run app.py   (암구호: kmis)
+실행: streamlit run app.py   (암구호는 .streamlit/secrets.toml 의 gate_password, 없으면 kmis)
 """
 import base64
+import calendar
+import hashlib
 import hmac
 import html
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -22,7 +24,16 @@ if not hasattr(logic, "MODES"):
              f"앱이 읽은 파일: {logic.__file__}")
     st.stop()
 
-PASSWORD = "kmis"
+
+
+def get_password():
+    """배포 때는 Streamlit secrets(gate_password)로 암구호를 분리한다. 없으면 시연용 기본값."""
+    try:
+        return str(st.secrets["gate_password"])
+    except Exception:
+        return "kmis"
+
+
 INK, RED, GREEN, OCHRE, TEAL = "#2B1E30", "#D81E4C", "#4F8A3C", "#C98A16", "#1F8A8A"
 st.set_page_config(page_title="엽전 사수대", page_icon="🪙", layout="wide")
 
@@ -73,6 +84,24 @@ def classifier():
     return logic.train_classifier()
 
 
+def restore_ui(where):
+    up = st.file_uploader("저장 파일 불러오기 (.json)", type="json", key=f"up_{where}")
+    if up is None:
+        return
+    raw = up.getvalue()
+    sig = hashlib.md5(raw).hexdigest()
+    if st.session_state.get("loaded_sig") == sig:
+        return
+    try:
+        profile, ledger, done = logic.load_save(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        st.error(f"불러오지 못했어요: {e}")
+        return
+    st.session_state.update(profile=profile, ledger=ledger, piggy_done=done, editing=False, loaded_sig=sig)
+    st.session_state.pop("last", None)
+    st.rerun()
+
+
 def gate():
     if st.session_state.get("authenticated"):
         return
@@ -84,7 +113,7 @@ def gate():
         with st.form("gate"):
             pw = st.text_input("암구호 (비밀번호)", type="password")
             if st.form_submit_button("입장하기", type="primary", width="stretch"):
-                if hmac.compare_digest(pw.encode(), PASSWORD.encode()):
+                if hmac.compare_digest(pw.encode(), get_password().encode()):
                     st.session_state.authenticated = True
                     st.rerun()
                 st.error("암구호가 틀렸어요. 다시 입력해 주세요.")
@@ -92,22 +121,25 @@ def gate():
 
 
 INTRO = """<b>엽전 사수대는 이런 서비스예요</b><br>
-친구들과 함께 여행을 가기로 했다면, 여행 자금을 모으는 동안 서로 소비를 지켜봐 주는 <b>소비 감시 가계부</b>예요.
+친구들과 함께 여행을 가기로 했다면, 여행 자금을 모으는 동안 서로 소비를 지켜봐 주는 <b>여행 자금 감시 가계부</b>예요.
 <br><br>
-<b>① 설정</b> 목표 여행 예산과 이번 달 예산을 정해요.<br>
-<b>② 기록</b> 쓴 돈을 입력하면 AI가 항목을 분류하고, 코치가 한마디 해줘요.<br>
-<b>③ 확인</b> 남은 잔액, 여행 자금 진행률, 이번 달 소비 속도를 한눈에 봐요.<br>
+<b>① 설정</b> 여행 출발일과 목표 여행 예산, 이번 달 예산을 정해요.<br>
+<b>② 역산</b> 출발일까지 <b>매주 얼마를 넣어야 하는지</b> 앱이 계산해 줘요.<br>
+<b>③ 기록</b> 쓴 돈을 입력하면 AI가 분류하고, 충동소비는 <b>여행 저금통</b>으로 옮길 금액이 쌓여요.<br>
 <b>④ 공유</b> 내 영수증과 여행 코드를 친구에게 보내서 서로 잘하고 있는지 확인해요.<br>
-<b>⑤ 추천</b> 내 소비 습관에 맞는 하나은행·하나카드 상품을 추천받아요.
+<b>⑤ 추천</b> 내 일정과 소비 습관에 맞는 케이뱅크·토스뱅크 상품을 추천받아요.
 <br><br>
 <small>※ 소비 체력 = 이번 달 예산에서 지출과 <b>충동소비 페널티</b>(충동소비로 체크한 금액의 20%)를 뺀 값이에요.
-난이도에 따라 시작 체력과 페널티 감면 정도가 달라져요. 실제 잔액에는 영향이 없는 게임 요소예요.</small>"""
+난이도에 따라 시작 체력과 페널티 감면 정도가 달라져요. 페널티와 잔돈은 <b>여행 저금통으로 옮길 권장 금액</b>이 되고,
+실제 이체는 각자 은행 앱에서 해요. 이 서비스는 은행과 무관한 학습용 프로젝트예요.</small>"""
 
 
 def onboarding():
     old = st.session_state.get("profile", {})
     st.markdown('<div class="title">엽전 사수대</div>', unsafe_allow_html=True)
     box(INTRO)
+    with st.expander("📂 이전에 저장한 파일이 있어요"):
+        restore_ui("onb")
 
     st.subheader("1. 여행지 선택")
     names = list(logic.THEMES)
@@ -115,7 +147,8 @@ def onboarding():
                      label_visibility="collapsed")
     picture(art.scene(logic.THEMES[theme]["key"]))
 
-    st.subheader("2. 예산 설정")
+    st.subheader("2. 일정과 예산 설정")
+    today_ = logic.today()
     default_goal = old["goal"] if old.get("theme") == theme else logic.THEMES[theme]["goal"]
     a, b, c = st.columns(3)
     goal = a.number_input("목표 여행 예산 (원)", 100_000, 20_000_000, default_goal, 100_000, key=f"goal_{theme}",
@@ -123,6 +156,15 @@ def onboarding():
     saved = b.number_input("지금까지 모은 여행 자금 (원)", 0, 20_000_000, old.get("saved", 300_000), 50_000)
     budget = c.number_input("이번 달 예산 (원)", 100_000, 10_000_000, old.get("budget", 800_000), 50_000,
                             help="이번 달 생활비로 쓸 수 있는 금액이에요. 여행 자금과는 별개예요.")
+    d1, d2 = st.columns(2)
+    earliest = today_ + timedelta(days=1)
+    old_dep = date.fromisoformat(old["depart"]) if old.get("depart") else today_ + timedelta(days=120)
+    depart = d1.date_input("여행 출발 예정일", max(old_dep, earliest), min_value=earliest,
+                           max_value=today_ + timedelta(days=730),
+                           help="이 날짜까지 목표를 채우려면 매주 얼마를 모아야 하는지 계산해요.")
+    income = d2.radio("수입 형태", logic.INCOMES, index=logic.INCOMES.index(old.get("income", "정기")), horizontal=True,
+                      format_func=lambda x: {"정기": "정기 (월급·고정 용돈)", "불규칙": "불규칙 (알바·프리랜서)"}[x],
+                      help="상품 추천에 쓰여요.")
 
     picks = {}
     for title, key, options in [("3. 난이도 선택", "mode", logic.MODES), ("4. AI 코치 선택", "coach", logic.COACHES)]:
@@ -140,8 +182,10 @@ def onboarding():
         name = st.text_input("닉네임", old.get("name", "김서방"), max_chars=10)
         if st.form_submit_button("시작하기", type="primary", width="stretch"):
             st.session_state.profile = dict(theme=theme, name=name.strip() or "김서방", budget=int(budget),
-                                            goal=int(goal), saved=int(saved), **picks)
+                                            goal=int(goal), saved=int(saved), depart=depart.isoformat(),
+                                            income=income, **picks)
             st.session_state.setdefault("ledger", [])
+            st.session_state.setdefault("piggy_done", 0)
             st.session_state.editing = False
             st.rerun()
 
@@ -164,6 +208,12 @@ theme, mode, coach = logic.THEMES[P["theme"]], P["mode"], P["coach"]
 model, acc, n_phrases = classifier()
 bench = logic.benchmark()
 day = logic.today()
+done = st.session_state.setdefault("piggy_done", 0)          # 여행 통장으로 이미 옮겼다고 기록한 저금통 금액
+depart = date.fromisoformat(P["depart"]) if P.get("depart") else day + timedelta(days=120)
+days_to, weeks = logic.weeks_until(depart, day)
+income = P.get("income", "정기")
+have = P["saved"] + done                                       # 지금까지 모은 여행 자금
+rate = st.session_state.get("plan_rate", 3.0)                  # 적금 연이율(%) - 플랜 탭에서 입력
 
 with st.sidebar:
     picture(art.sprite(logic.MODES[mode]["img"]), "sprite")
@@ -180,6 +230,11 @@ with st.sidebar:
         ledger.clear()
         st.session_state.pop("last", None)
         st.rerun()
+    st.download_button("💾 기록 저장 (.json)", logic.dump_save(P, ledger, done), "yeonjeon_save.json",
+                       "application/json", width="stretch",
+                       help="새로고침하면 화면 데이터가 사라져요. 저장 파일로 나중에 이어서 할 수 있어요.")
+    with st.expander("📂 저장 파일 불러오기"):
+        restore_ui("side")
     if st.button("설정 다시 하기", width="stretch"):
         st.session_state.editing = True
         st.rerun()
@@ -189,15 +244,26 @@ with st.sidebar:
 
 S = logic.status(ledger, P["budget"], mode, day)
 gap = logic.peer_gap(ledger, bench)
-expected = P["saved"] + max(S["month_end"], 0) if ledger else P["saved"]
+pg = logic.piggy(ledger, mode)
+pending = max(pg["total"] - done, 0)
+daily_default = logic.DAILY_COST[theme["key"]]
+expected = have + max(S["month_end"], 0) if ledger else have
+weekly = logic.weekly_need(P["goal"], have, weeks, rate)
 
 st.markdown('<div class="title">엽전 사수대</div>', unsafe_allow_html=True)
 picture(art.scene(theme["key"], logic.MODES[mode]["img"]))
 if "toast" in st.session_state:
     st.toast(st.session_state.pop("toast"))
 
-st.markdown(f"**여행 자금 진행률** · 서울 출발 → {theme['to']} 도착 (목표 {P['goal']:,}원)")
+st.markdown(f"**여행 자금 진행률** · 서울 출발 → {theme['to']} 도착 · 출발일 {depart:%m월 %d일} (D-{days_to}) · 목표 {P['goal']:,}원")
 bar(expected / P["goal"], f"🐎 {expected:,}원 ({expected / P['goal']:.0%}, 이번 달 예상 잔액 포함)", TEAL)
+if days_to <= 0:
+    box("<b>출발일이 지났어요.</b> 설정을 다시 해서 새 출발일을 정해 주세요.")
+elif have >= P["goal"]:
+    box("<b>목표 달성!</b> 이제 즐겁게 다녀오기만 하면 돼요.")
+else:
+    box(f"<b>이번 주 여행 통장에 넣을 금액: {weekly:,}원</b><br>"
+        f"<small>출발까지 {weeks}주 · 목표까지 {max(P['goal'] - have, 0):,}원 부족 · 적금 연이율 {rate:.1f}% 가정</small>")
 a, b, c = st.columns(3)
 last_amount = ledger[-1]["amount"] if ledger else 0
 a.metric(f"남은 잔액 (이번 달 예산 {P['budget']:,}원)", f"{S['balance']:,}원", f"-{last_amount:,}원" if last_amount else None)
@@ -226,7 +292,7 @@ with t1:
             amount = st.number_input("금액 (원)", 0, 10_000_000, 0, 1000)
             cat = st.selectbox("카테고리", logic.CATEGORIES, index=logic.CATEGORIES.index(guess), key=f"cat_{item}")
             impulse = st.checkbox("충동·사치 소비였어요", value=guess == logic.CAFE, key=f"imp_{item}",
-                                  help="체크하면 금액의 일부가 페널티로 더 차감돼요.")
+                                  help="체크하면 금액의 일부가 페널티로 더 차감되고, 같은 금액을 여행 저금통으로 옮기길 권해요.")
             when = st.date_input("날짜", day, min_value=date(day.year, day.month, 1), max_value=day)
             if st.form_submit_button("지출 기록하기 (코치 한마디 듣기)", type="primary", width="stretch"):
                 if not item.strip() or amount <= 0:
@@ -237,10 +303,11 @@ with t1:
                     ledger.append(e)
                     after = logic.status(ledger, P["budget"], mode, day)
                     pen = logic.penalty(e, mode)
+                    chg = logic.change_of(e["amount"])
                     st.session_state.last = (e, logic.coach_line(coach, e, after, logic.peer_gap(ledger, bench),
                                                                  P["name"], theme["to"]))
-                    st.session_state.toast = (f"🚨 충동소비 페널티 -{pen:,}원! 체력 -{e['amount'] + pen:,}원"
-                                              if pen else f"✅ 정상 지출: -{e['amount']:,}원")
+                    st.session_state.toast = (f"🚨 충동소비 페널티 -{pen:,}원! 여행 저금통에 {pen + chg:,}원 옮기세요"
+                                              if pen else f"✅ 정상 지출: -{e['amount']:,}원 (잔돈 {chg:,}원은 저금통 적립 권장)")
                     st.rerun()
     with right:
         if "last" in st.session_state:
@@ -310,7 +377,8 @@ with t3:
             sample = worst or ledger[-1]
             quote = logic.coach_line(coach, sample, S, gap, P["name"], theme["to"]) if "last" not in st.session_state \
                 else st.session_state.last[1]
-            png = art.receipt(P["name"], S["rank"], S["balance"], S["spent"], S["penalty"],
+            png = art.receipt(P["name"], S["rank"], S["balance"], S["spent"], pg["total"],
+                              pg["total"] / daily_default,
                               f"{worst['item']} {worst['amount']:,}원" if worst else "없음! 훌륭해요",
                               coach, logic.COACHES[coach]["img"], quote, day)
             st.image(png, width=320)
@@ -318,66 +386,82 @@ with t3:
                                type="primary")
 
 with t4:
-    # ---- 1. 저축 시뮬레이터 ----
-    st.subheader("1. 저축 시뮬레이터")
-    st.caption("출발일까지 목표 여행 예산을 채우려면 매달 얼마를 모아야 하는지 계산해요.")
-    c1, c2, c3 = st.columns(3)
-    months = c1.slider("출발까지 남은 개월", 1, 24, 6)
-    rate = c2.number_input("적금 연이율 (%)", 0.0, 10.0, 3.0, 0.1,
-                           help="가입하려는 적금의 금리를 직접 입력하세요. 금리는 수시로 바뀌어서 고정값을 쓰지 않았어요.")
-    base = max(S["month_end"], 0) if ledger else 0
-    monthly = c3.number_input("매달 저축할 금액 (원)", 0, 5_000_000, max(int(round(base, -4)), 100_000), 10_000,
-                              help="기본값은 이번 달 소비 속도로 남을 것으로 예상되는 금액이에요(최소 10만원).")
-    plan = logic.savings_plan(P["goal"], P["saved"], months, monthly, rate)
+    # ---- 1. 주 단위 역산 저축 플랜 ----
+    st.subheader("1. 주 단위 역산 저축 플랜")
+    st.caption("출발일에 목표 여행 예산을 채우려면 매주 얼마를 넣어야 하는지 거꾸로 계산해요.")
+    r1, r2 = st.columns(2)
+    r1.number_input("적금 연이율 (%)", 0.0, 10.0, 3.0, 0.1, key="plan_rate",
+                    help="가입하려는 적금의 금리를 직접 입력하세요. 금리는 수시로 바뀌어서 고정값을 쓰지 않았어요.")
+    r2.metric("출발까지", f"{days_to}일 ({weeks}주)", f"모은 금액 {have:,}원", delta_color="off")
+    base_w = (max(S["month_end"], 0) / calendar.monthrange(day.year, day.month)[1] * 7) if ledger else 0
+    plan = logic.weekly_plan(P["goal"], have, weeks, rate, int(base_w))
     m1, m2, m3 = st.columns(3)
     m1.metric("목표까지 부족한 금액", f"{plan['gap']:,}원")
-    m2.metric("이자 없이 필요한 월 저축액", f"{plan['need_plain']:,}원")
-    m3.metric("이자 반영 필요 월 저축액", f"{plan['need_rate']:,}원",
-              f"-{plan['need_plain'] - plan['need_rate']:,}원" if plan["need_plain"] > plan["need_rate"] else None,
-              delta_color="off")
-    if plan["short"] == 0:
-        st.success(f"이 계획이면 출발 전 **{plan['final']:,}원**이 모여요. 목표 달성 ({plan['pct']:.0%})! "
-                   f"적금 이자(세후)는 약 {plan['interest']:,}원이에요.")
-    else:
-        st.warning(f"이 계획이면 출발 전 **{plan['final']:,}원**(목표의 {plan['pct']:.0%})이라 "
-                   f"**{plan['short']:,}원**이 부족해요. 월 {plan['need_rate']:,}원씩 모으거나 충동소비를 줄여야 해요.")
-    with_i, plain = logic.savings_curve(P["saved"], monthly, months, rate)
-    xs = list(range(months + 1))
-    fig = go.Figure([go.Scatter(x=xs, y=with_i, name="내 저축 계획 (이자 포함)", line=dict(color=TEAL, width=4)),
-                     go.Scatter(x=xs, y=plain, name="이자 제외", line=dict(color="#8FA9B8", dash="dot")),
-                     go.Scatter(x=[0, months], y=[P["goal"]] * 2, name="목표 여행 예산", line=dict(color=RED, dash="dash"))])
-    fig.update_xaxes(title="개월")
+    m2.metric("매주 필요한 금액 (이자 제외)", f"{plan['need_plain']:,}원")
+    m3.metric("매주 필요한 금액 (이자 반영)", f"{plan['need']:,}원",
+              f"-{plan['need_plain'] - plan['need']:,}원" if plan["need_plain"] > plan["need"] else None, delta_color="off")
+    if ledger:
+        if base_w >= plan["need"]:
+            st.success(f"이번 달 소비 속도로 주 평균 약 **{int(base_w):,}원**이 남아요. 필요한 금액을 채울 수 있어요. "
+                       f"(출발 시 예상 {plan['final']:,}원, 목표의 {plan['pct']:.0%})")
+        else:
+            st.warning(f"이번 달 소비 속도로는 주 평균 약 **{int(base_w):,}원**만 남아요. "
+                       f"매주 **{max(plan['need'] - int(base_w), 0):,}원**이 모자라서 출발 시 목표의 {plan['pct']:.0%}예요. "
+                       "아래 저금통으로 충동소비를 줄이거나 출발일을 늦춰 보세요.")
+    xs = list(range(weeks + 1))
+    fig = go.Figure([go.Scatter(x=xs, y=logic.weekly_curve(have, plan["need"], weeks, rate), name="필요한 저축 곡선",
+                                line=dict(color=TEAL, width=4)),
+                     go.Scatter(x=xs, y=logic.weekly_curve(have, int(base_w), weeks, rate), name="내 소비 속도 기준",
+                                line=dict(color="#8FA9B8", dash="dot")),
+                     go.Scatter(x=[0, weeks], y=[P["goal"]] * 2, name="목표 여행 예산", line=dict(color=RED, dash="dash"))])
+    fig.update_xaxes(title="주")
     plot(fig, 300)
-    st.caption("이자는 매월 같은 금액을 납입하는 단리 근사에 이자소득세 15.4%를 뺀 값이에요. 이미 모은 금액의 이자는 계산에서 뺐어요.")
+    st.caption("이자는 매주 같은 금액을 넣는 단리 근사에 이자소득세 15.4%를 뺀 값이에요. 이미 모은 금액의 이자는 계산에서 뺐어요.")
+
+    with st.expander("🔁 이번 주를 못 넣었거나, 급하게 돈이 필요해요"):
+        x1, x2 = st.columns(2)
+        skipped = x1.checkbox("이번 주 저금을 못 했어요")
+        withdraw = x2.number_input("미리 빼야 하는 금액 (원)", 0, max(have, 0), 0, 10_000)
+        rs = logic.reschedule(P["goal"], have, weeks, rate, skipped, int(withdraw))
+        n1, n2 = st.columns(2)
+        n1.metric("원래 매주 필요한 금액", f"{rs['base']:,}원")
+        n2.metric(f"다음 주부터 (남은 {rs['weeks_left']}주)", f"{rs['new']:,}원",
+                  f"{rs['diff']:+,}원" if rs["diff"] else None, delta_color="inverse")
+        st.caption("포기하지 않고 남은 주에 나눠 채우는 방식이에요. 케이뱅크 챌린지박스는 못 낸 금액을 남은 회차에 자동 조정하고, "
+                   "토스뱅크 자유적금은 해지 없이 최대 2회 미리 뺄 수 있어요.")
     st.divider()
 
-    # ---- 2. 기회비용 환산 ----
-    st.subheader("2. 충동소비의 기회비용")
-    st.caption("충동소비로 쓴 돈을 모았다면 여행을 며칠 더 갈 수 있었는지 보여줘요.")
-    daily = st.number_input("여행 하루 예상 비용 (1인, 원)", 10_000, 2_000_000, logic.DAILY_COST[theme["key"]], 10_000,
-                            help="숙박·식비·교통·활동비 기준의 가정값이에요(항공권 제외). 직접 바꿔 보세요.")
+    # ---- 2. 여행 저금통 ----
+    st.subheader("2. 여행 저금통 (충동소비 → 저금)")
+    st.caption("충동소비 페널티와 카드 결제 잔돈(1,000원 단위 올림)을 여행 통장으로 옮길 권장 금액으로 보여줘요. 실제 이체는 은행 앱에서 해요.")
     if not ledger:
-        st.info("기록이 있어야 계산할 수 있어요. 왼쪽 메뉴에서 예시 내역을 불러와 보세요.")
+        st.info("기록이 있어야 저금통이 쌓여요. 왼쪽 메뉴에서 예시 내역을 불러와 보세요.")
     else:
+        daily = st.number_input("여행 하루 예상 비용 (1인, 원)", 10_000, 2_000_000, daily_default, 10_000,
+                                help="숙박·식비·교통·활동비 기준의 가정값이에요(항공권 제외). 직접 바꿔 보세요.")
+        q1, q2, q3, q4 = st.columns(4)
+        q1.metric("충동소비 페널티", f"{pg['penalty']:,}원")
+        q2.metric("카드 결제 잔돈", f"{pg['change']:,}원")
+        q3.metric("권장 이체 합계", f"{pg['total']:,}원", f"여행 {pg['total'] / daily:.1f}일치", delta_color="off")
+        q4.metric("이체 대기", f"{pending:,}원", f"이체 완료 {done:,}원", delta_color="off")
+        if st.button("여행 통장에 이체했어요 (기록)", type="primary", disabled=pending <= 0):
+            st.session_state.piggy_done = done + pending
+            st.session_state.toast = f"🐷 저금통 {pending:,}원 이체 기록! 모은 금액에 반영돼요"
+            st.rerun()
         op = logic.opportunity(ledger, day, daily, P["goal"])
         if op["so_far"] == 0:
             st.success("이번 달 충동소비가 없어요. 이 습관이면 목표에 훨씬 빨리 가요!")
         else:
-            o1, o2, o3 = st.columns(3)
-            o1.metric("이번 달 충동소비 (지금까지)", f"{op['so_far']:,}원")
-            o2.metric("이 속도면 1년 동안", f"{op['year']:,}원", f"목표의 {op['goal_pct']:.0%}", delta_color="off")
-            o3.metric("여행으로 바꾸면", f"{op['trip_days']:.1f}일치")
-            st.info(f"충동소비를 **절반만** 줄여도 1년에 **{op['half_year']:,}원**, "
-                    f"{theme['to']} 여행 **{op['half_days']:.1f}일**을 더 갈 수 있어요.")
+            st.info(f"이 속도면 충동소비로 1년에 **{op['year']:,}원**(여행 {op['trip_days']:.1f}일치, 목표의 {op['goal_pct']:.0%})을 써요. "
+                    f"**절반만** 줄여도 {op['half_year']:,}원, {theme['to']} 여행 **{op['half_days']:.1f}일**을 더 갈 수 있어요.")
     st.divider()
 
     # ---- 3. 해외 수수료 절감 계산기 ----
     st.subheader("3. 해외 수수료 절감 계산기")
     if theme["key"] == "kr":
-        st.info("국내 여행은 해외 수수료가 없어요. 해외 여행지(일본·유럽)를 선택하면 이 계산기가 열려요. "
-                "국내 여행은 위 저축 시뮬레이터와 '금융상품 추천' 탭을 활용하세요.")
+        st.info("국내 여행은 해외 수수료가 없어요. 해외 여행지(일본·유럽)를 선택하면 이 계산기가 열려요.")
     else:
-        st.caption("일반 환전·해외결제와 하나 트래블로그(무료 환전, 해외 결제 수수료 면제)를 비교해요.")
+        st.caption("일반 환전·해외결제와 토스뱅크 외화통장(환전 수수료 무료, 해외 결제 수수료 면제)을 비교해요.")
         f1, f2, f3 = st.columns(3)
         spend = f1.number_input("여행지에서 쓸 금액 (원)", 100_000, 20_000_000,
                                 int(round(P["goal"] * 0.6, -4)), 100_000, key=f"fx_spend_{theme['key']}",
@@ -388,19 +472,22 @@ with t4:
         fx = logic.fx_compare(spend, share, spread)
         g1, g2, g3 = st.columns(3)
         g1.metric("일반 환전·결제 수수료", f"{fx['normal']:,}원")
-        g2.metric("트래블로그 수수료", f"{fx['travelog']:,}원")
-        g3.metric("절감액", f"{fx['saved']:,}원", f"여행 {fx['saved'] / logic.DAILY_COST[theme['key']]:.1f}일치", delta_color="off")
+        g2.metric("토스뱅크 외화통장 수수료", f"{fx['toss']:,}원")
+        g3.metric("절감액", f"{fx['saved']:,}원", f"여행 {fx['saved'] / daily_default:.1f}일치", delta_color="off")
         st.caption(f"일반 카드 해외결제 수수료는 {logic.CARD_FEE}%(국제브랜드 1.0% + 해외서비스 0.2%)로 계산했어요. "
-                   "트래블로그 혜택은 변동될 수 있고 현지 ATM 이용 방식 등 조건이 있으니 가입 전 공식 안내를 확인하세요.")
+                   "토스뱅크는 외화통장을 체크카드의 해외 결제계좌로 연결해야 면제되고, 현지 ATM 수수료는 따로 붙을 수 있어요. "
+                   "혜택은 변동될 수 있으니 가입 전 공식 안내를 확인하세요.")
 
 with t5:
-    found = logic.products(S, gap, theme["key"]) if ledger else []
+    imp_count = sum(1 for e in ledger if e["impulse"])
+    found = logic.recommend(S, gap, theme["key"], days_to, income, weekly, imp_count) if ledger and days_to > 0 else []
     if not found:
-        st.info("아직 추천할 상품이 없어요. 지출을 기록하면 소비 습관에 맞춰 골라 드려요.")
+        st.info("지출을 기록하면 내 일정과 소비 습관에 맞춰 상품을 골라 드려요.")
     else:
-        for col, (title, why, benefit, url) in zip(st.columns(len(found)), found):
+        st.caption(f"내 조건: 출발까지 {days_to}일 · 수입 {income} · 충동소비 {imp_count}건 · {theme['to']} 여행")
+        for col, p in zip(st.columns(len(found)), found):
             with col:
-                box(f"<b>🏦 {title}</b><br><br>{why}<br><small>핵심 혜택: {benefit}</small>")
-                st.link_button("상품 자세히 보기", url, width="stretch")
-    st.caption("하나은행·하나카드의 실제 상품 정보를 바탕으로 한 추천이에요. 금리와 혜택은 수시로 바뀌고 가입 조건이 있으니 "
-               "가입 전 공식 안내를 꼭 확인하세요. 본 서비스는 하나은행과 무관한 학습용 프로젝트입니다.")
+                box(f"<b>🏦 {p['bank']} {p['name']}</b><br><br>{html.escape(p['why'])}<br><small>핵심: {p['benefit']}</small>")
+                st.link_button("상품 자세히 보기", p["url"], width="stretch")
+    st.caption("케이뱅크·토스뱅크의 공개된 상품 정보를 바탕으로 한 추천이에요. 금리와 혜택은 수시로 바뀌고 가입 조건이 있으니 "
+               "가입 전 공식 안내를 꼭 확인하세요. 본 서비스는 두 은행과 무관한 학습용 프로젝트이며 가입을 권유하지 않아요.")

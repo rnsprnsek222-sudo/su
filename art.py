@@ -128,7 +128,7 @@ def wrap(d, text, font, width):
     return lines + [cur]
 
 
-def receipt(name, rank, hp_ratio, spent, pen, worst, coach, coach_img, quote, day):
+def receipt(name, rank, balance, spent, piggy, trip_days, worst, coach, coach_img, quote, day):
     im = Image.new("RGB", (540, 960), (250, 241, 214))
     d = ImageDraw.Draw(im)
     f = lambda s: ImageFont.truetype(FONT, s)
@@ -137,26 +137,27 @@ def receipt(name, rank, hp_ratio, spent, pen, worst, coach, coach_img, quote, da
         d.text((270, y), text, font=f(size), fill=color, anchor="ma")
 
     d.rectangle([14, 14, 525, 945], outline=INK, width=6)
-    center(48, "조선 텅장방어소", 44, (200, 30, 70))
-    center(110, f"심판 영수증 · {day:%Y.%m.%d}", 22)
+    center(48, "엽전 사수대", 44, (200, 30, 70))
+    center(110, f"친구 감시 영수증 · {day:%Y.%m.%d}", 22)
     y = 165
-    for label, value in [("선비", name), ("관직", rank), ("곳간 체력", f"{hp_ratio:.0%}"),
-                         ("이번 달 지출", f"{spent:,}냥"), ("곤장 벌점", f"{pen:,}점")]:
+    for label, value in [("이름", name), ("현재 등급", rank), ("남은 잔액", f"{balance:,}원"),
+                         ("이번 달 지출", f"{spent:,}원"), ("여행 저금통", f"{piggy:,}원({trip_days:.1f}일)")]:
         d.text((46, y), label, font=f(22), fill=INK)
         d.text((494, y), value, font=f(22), fill=INK, anchor="ra")
         y += 46
     d.line([46, y + 4, 494, y + 4], fill=INK, width=3)
-    center(y + 24, "가장 뼈아픈 사치", 22, (200, 30, 70))
+    center(y + 24, "가장 아쉬운 지출", 22, (200, 30, 70))
     for i, line in enumerate(wrap(d, worst, f(22), 440)[:2]):
         center(y + 60 + i * 30, line, 22)
     big = sprite(coach_img, 8)
     im.paste(big, (198, 535), big)
     center(690, coach, 22)
     for i, line in enumerate(wrap(d, quote, f(22), 440)[:5]):
-        center(730 + i * 32, line, 22)
+        center(725 + i * 30, line, 22)
     d.rectangle([420, 570, 496, 646], outline=(200, 30, 40), width=5)
-    d.text((458, 608), "어사\n직인", font=f(22), fill=(200, 30, 40), anchor="mm", align="center")
-    center(905, "엽전 사수대 (예시 서비스)", 11)
+    d.text((458, 608), "친구\n확인", font=f(22), fill=(200, 30, 40), anchor="mm", align="center")
+    center(876, "친구야.. 잘하고 있지?", 24, (200, 30, 70))
+    center(915, "엽전 사수대 (예시 서비스)", 11)
     buf = io.BytesIO()
     im.save(buf, "PNG")
     return buf.getvalue()

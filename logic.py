@@ -1,5 +1,7 @@
 """엽전 사수대 - 계산 규칙, 분류 모델, 코치 대사"""
 import calendar
+import json
+import math
 import random
 import re
 from datetime import date, datetime, timedelta
@@ -142,33 +144,37 @@ def coach_line(coach, entry, st_, gap, name, dest):
     return random.choice(lines[coach][kind])
 
 
-HANA_CARD_URL = "https://apps.apple.com/kr/app/%ED%95%98%EB%82%98%EB%A8%B8%EB%8B%88-hana-money/id1038288833"
-MOVING_URL = "https://www.newspim.com/news/view/20260701001249"
-TRAVEL_SAVING_URL = "https://kebhana.com/cont/mall/mall08/mall0801/mall080102/1495010_115157.jsp"
-NAEMAM_URL = "https://kebhana.com/cont/mall/mall08/mall0801/mall080102/1461831_115157.jsp"
+# 금융상품은 코드가 아니라 이 목록만 고치면 바뀐다. 금리 숫자는 수시로 변해서 일부러 적지 않는다.
+PRODUCTS = {
+    "challenge": {"bank": "케이뱅크", "name": "챌린지박스", "url": "https://www.kbanknow.com/k/fFoSMv2",
+                  "benefit": "목표 금액(1만~500만원)과 기간(30~200일)을 정하면 매주 넣을 금액을 자동 계산해 이체. 못 낸 주는 남은 회차에 자동 조정"},
+    "free": {"bank": "토스뱅크", "name": "자유적금", "url": "https://www.tossbank.com/product-service/savings/savings-freedom",
+             "benefit": "1원부터 월 최대 300만원까지 자유 납입, 해지 없이 최대 2회 미리 빼기, 자동이체 우대금리"},
+    "pocket": {"bank": "토스뱅크", "name": "나눠모으기 통장", "url": "https://www.tossbank.com/articles/savings-account",
+               "benefit": "카드결제 잔돈·캐시백·계좌 잔돈·정기 모으기를 자동으로 적립"},
+    "fx": {"bank": "토스뱅크", "name": "외화통장 + 체크카드", "url": "https://www.tossbank.com/articles/fx2",
+           "benefit": "17종 통화 환전 수수료 무료, 해외 결제·현금인출 수수료 면제(외화통장을 해외 결제계좌로 연결 필요, 현지 ATM 수수료는 별도)"},
+}
 
 
-def products(st_, gap, theme_key):
-    """지출 상황과 여행지에 맞춘 하나은행·하나카드 상품 추천. (제목, 추천 이유, 핵심 혜택, 링크)
-    금리·혜택은 수시로 바뀌므로 숫자 금리는 적지 않고 공식 안내 확인을 안내한다."""
-    out = []
+def recommend(st_, gap, theme_key, days_to, income, weekly=0, impulse_count=0):
+    """여행 일정·수입 형태·소비 습관에 맞춘 상품 매칭. [{bank, name, why, benefit, url}]"""
     cafe = float(gap.loc[gap["category"] == CAFE, "gap"].iloc[0])
-    if cafe > 0:
-        out.append(("하나카드 무빙카드", f"{CAFE} 지출 비중이 평균보다 {cafe:.0f}%p 높아요",
-                    "'플레이' 모드로 커피·편의점·배달 혜택, 3일 연속 결제 시 적립 2배", MOVING_URL))
+    fit = 30 <= days_to <= 200                          # 챌린지박스 목표 기간 범위
+    picks = []
+    if fit:
+        picks.append(("challenge", f"출발까지 {days_to}일이라 기간(30~200일)에 맞아요. 지금 계산으론 매주 {weekly:,}원이에요"))
+    if income == "불규칙":
+        picks.append(("free", "알바비처럼 수입이 들쭉날쭉하면 1원부터 추가 납입하고, 급하면 미리 뺄 수 있는 적금이 맞아요"))
+    elif not fit:
+        why = (f"출발까지 {days_to}일이라 챌린지박스 기간(30~200일)보다 길어요. 월 단위로 넉넉히 모아 보세요"
+               if days_to > 200 else "출발이 한 달 안이라 소액 자유 납입이 맞아요")
+        picks.append(("free", why))
+    if impulse_count > 0 or cafe > 0:
+        picks.append(("pocket", f"충동소비 {impulse_count}건, {CAFE} 비중 {cafe:+.0f}%p. 카드 잔돈·캐시백을 여행 통장으로 자동 적립해요"))
     if theme_key != "kr":
-        out.append(("하나카드 트래블로그 (체크카드)", "해외 여행 자금을 쓸 때 수수료를 아낄 수 있어요",
-                    "무료 환전(환율 우대 100%) · 해외 결제 수수료 면제 · 해외 ATM 인출 수수료 면제", HANA_CARD_URL))
-        if st_["code"] in ("YUSAENG", "AMHAENG"):
-            out.append(("하나은행 트래블로그 여행 적금", "이번 달 방어에 성공했어요. 남은 돈을 여행 자금으로 모아 보세요",
-                        "트래블로그 카드 사용 실적에 따라 우대금리 (하나원큐 전용, 월 1만~50만원)", TRAVEL_SAVING_URL))
-    if theme_key == "kr" or st_["ratio"] < 0.2:
-        why = ("체력이 20% 아래예요. 소액부터 꾸준히 모아 보세요" if st_["ratio"] < 0.2
-               else "국내 여행 자금을 원하는 금액·만기로 직접 설계해 보세요")
-        out.append(("하나은행 내맘적금", why, "저축 금액·만기일·자동이체를 직접 설정하는 자유적립 적금", NAEMAM_URL))
-    out.append(("하나머니 여행 정산 (트래블로그 앱)", "친구들과 함께 가는 여행이라 정산이 필요해요",
-                "친구 전화번호만으로 원화·외화 정산·송금, 여행 후 여행가계부 자동 기록", HANA_CARD_URL))
-    return out[:4]
+        picks.append(("fx", "해외 여행이라 환전·결제 수수료를 아낄 수 있어요"))
+    return [{**PRODUCTS[k], "why": w} for k, w in picks[:4]]
 
 
 def battle_code(st_, theme_key):
@@ -193,35 +199,66 @@ def sample_ledger(day=None):
             for i, (t, a, c) in enumerate(rows)]
 
 
-# ---------------- 여행 금융 플랜 ----------------
+# ---------------- 여행 금융 플랜 (주 단위 역산 · 저금통 · 수수료) ----------------
 TAX = 0.154                                          # 이자소득세 15.4%
 CARD_FEE = 1.2                                       # 일반 카드 해외결제 수수료(국제브랜드 1.0% + 해외서비스 0.2%)
 DAILY_COST = {"kr": 120_000, "jp": 250_000, "eu": 350_000}   # 여행 1일 1인 예상 비용(가정, 항공권 제외)
+INCOMES = ["정기", "불규칙"]
 
 
-def deposit_interest(monthly, months, rate):
-    """적금 세후 이자. 매월 같은 금액을 넣는 단리 근사 (월 납입액 x n(n+1)/2 x 연이율/12)."""
-    return monthly * months * (months + 1) / 2 * rate / 100 / 12 * (1 - TAX)
+def weeks_until(depart, day):
+    """(남은 일수, 남은 주수). 주수는 올림, 최소 1주."""
+    days = (depart - day).days
+    return days, max(math.ceil(days / 7), 1)
 
 
-def savings_plan(goal, saved, months, monthly, rate):
-    """목표까지 필요한 월 저축액(이자 제외/반영)과, 입력한 월 저축액으로 출발 시점에 모이는 금액."""
-    gap = max(goal - saved, 0)
-    factor = months + months * (months + 1) / 2 * rate / 100 / 12 * (1 - TAX)
-    need_plain = gap / months
-    need_rate = gap / factor
-    interest = deposit_interest(monthly, months, rate)
-    final = saved + monthly * months + interest
-    return {"gap": int(gap), "need_plain": int(round(need_plain)), "need_rate": int(round(need_rate)),
-            "interest": int(round(interest)), "final": int(round(final)),
-            "pct": final / goal if goal else 0.0, "short": int(max(goal - final, 0))}
+def weekly_interest(weekly, k, rate):
+    """매주 같은 금액을 k주 넣었을 때의 세후 이자(단리 근사)."""
+    return weekly * k * (k + 1) / 2 * rate / 100 / 52 * (1 - TAX)
 
 
-def savings_curve(saved, monthly, months, rate):
-    """월별 누적 금액: (이자 포함, 이자 제외)"""
-    with_i = [saved + monthly * k + deposit_interest(monthly, k, rate) for k in range(months + 1)]
-    plain = [saved + monthly * k for k in range(months + 1)]
-    return with_i, plain
+def weekly_need(goal, have, weeks, rate):
+    """목표까지 매주 넣어야 하는 금액(이자 반영, 원 단위 올림)."""
+    gap = max(goal - have, 0)
+    if gap == 0:
+        return 0
+    factor = weeks + weeks * (weeks + 1) / 2 * rate / 100 / 52 * (1 - TAX)
+    return int(math.ceil(gap / factor))
+
+
+def weekly_plan(goal, have, weeks, rate, capacity=0):
+    """필요 주간 금액과, 내 저금 가능액(capacity)으로 출발 시점에 모이는 금액."""
+    gap = max(goal - have, 0)
+    final = have + capacity * weeks + weekly_interest(capacity, weeks, rate)
+    return {"gap": int(gap), "need_plain": int(math.ceil(gap / weeks)) if gap else 0,
+            "need": weekly_need(goal, have, weeks, rate), "final": int(round(final)),
+            "pct": final / goal if goal else 0.0}
+
+
+def weekly_curve(have, weekly, weeks, rate):
+    return [have + weekly * k + weekly_interest(weekly, k, rate) for k in range(weeks + 1)]
+
+
+def reschedule(goal, have, weeks, rate, skipped=False, withdraw=0):
+    """이번 주를 못 넣었거나 일부를 미리 뺐을 때 다음 주부터 필요한 금액"""
+    withdraw = min(max(withdraw, 0), have)
+    new_have = have - withdraw
+    weeks_left = max(weeks - 1, 1) if skipped else weeks
+    base = weekly_need(goal, have, weeks, rate)
+    new = weekly_need(goal, new_have, weeks_left, rate)
+    return {"base": base, "new": new, "diff": new - base, "weeks_left": weeks_left, "new_have": new_have}
+
+
+def change_of(amount, unit=1000):
+    """결제액을 unit 단위로 올렸을 때 남는 잔돈"""
+    return (-int(amount)) % unit
+
+
+def piggy(entries, mode, unit=1000):
+    """여행 저금통 권장 적립액 = 충동소비 페널티 + 카드결제 잔돈. 실제 이체는 은행 앱에서 한다."""
+    pen = sum(penalty(e, mode) for e in entries)
+    change = sum(change_of(e["amount"], unit) for e in entries)
+    return {"penalty": pen, "change": change, "total": pen + change}
 
 
 def opportunity(entries, day, daily_cost, goal):
@@ -236,9 +273,59 @@ def opportunity(entries, day, daily_cost, goal):
 
 
 def fx_compare(amount, card_share, cash_spread):
-    """일반 환전·해외결제 vs 트래블로그(환율우대 100%, 해외 수수료 면제) 수수료 비교.
+    """일반 환전·해외결제 vs 토스뱅크 외화통장(환전 수수료 0, 해외결제 수수료 면제) 수수료 비교.
     cash_spread는 일반 환전 시 은행에 내는 환전 수수료율(%)로 사용자가 조정하는 가정값."""
     card = amount * card_share
     cash = amount - card
     normal = card * CARD_FEE / 100 + cash * cash_spread / 100
-    return {"normal": int(round(normal)), "travelog": 0, "saved": int(round(normal))}
+    return {"normal": int(round(normal)), "toss": 0, "saved": int(round(normal))}
+
+
+# ---------------- 저장 / 불러오기 ----------------
+def dump_save(profile, ledger, piggy_done):
+    return json.dumps({"version": 1, "profile": profile, "ledger": ledger, "piggy_done": int(piggy_done)},
+                      ensure_ascii=False, indent=1)
+
+
+def _int(v, lo, hi, name):
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError(f"{name} 값이 올바르지 않아요")
+    return v
+
+
+def load_save(text):
+    """저장 파일을 검증해서 (profile, ledger, piggy_done)로 돌려준다. 잘못된 파일이면 ValueError."""
+    try:
+        data = json.loads(text)
+        p, rows = data["profile"], data["ledger"]
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("저장 파일 형식이 아니에요")
+    if not isinstance(p, dict) or not isinstance(rows, list) or len(rows) > 2000:
+        raise ValueError("저장 파일 형식이 아니에요")
+    if p.get("theme") not in THEMES or p.get("mode") not in MODES or p.get("coach") not in COACHES:
+        raise ValueError("여행지·난이도·코치 값이 올바르지 않아요")
+    depart = p.get("depart")
+    if depart:
+        try:
+            date.fromisoformat(depart)
+        except (ValueError, TypeError):
+            raise ValueError("출발일 형식이 올바르지 않아요")
+    profile = {"theme": p["theme"], "mode": p["mode"], "coach": p["coach"],
+               "name": str(p.get("name") or "김서방")[:10],
+               "budget": _int(p.get("budget"), 100_000, 10_000_000, "이번 달 예산"),
+               "goal": _int(p.get("goal"), 100_000, 20_000_000, "목표 여행 예산"),
+               "saved": _int(p.get("saved"), 0, 20_000_000, "모은 여행 자금"),
+               "depart": depart or "", "income": p.get("income") if p.get("income") in INCOMES else "정기"}
+    ledger = []
+    for r in rows:
+        try:
+            date.fromisoformat(r["date"])
+            ok = r["category"] in CATEGORIES and isinstance(r["impulse"], bool)
+            amount = _int(r["amount"], 1, 10_000_000, "금액")
+            item = str(r["item"]).strip()[:30]
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("지출 기록 형식이 올바르지 않아요")
+        if not ok or not item:
+            raise ValueError("지출 기록 형식이 올바르지 않아요")
+        ledger.append({"date": r["date"], "item": item, "amount": amount, "category": r["category"], "impulse": r["impulse"]})
+    return profile, ledger, _int(data.get("piggy_done", 0), 0, 1_000_000_000, "저금통 이체액")
